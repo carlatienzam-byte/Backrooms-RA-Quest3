@@ -29,7 +29,6 @@
     '#world_5': { nombre: 'Carretera Perdida', emoji: '🛣️', color: '#f0e68c', img: 'img/carretera.jpg' }
   };
   const ORDEN = ['#world_2', '#world_3', '#world_4', '#world_5'];
-  const TINY = 'https://cdn.tinyglb.com/models/';
 
   /* ───────── utilidades ───────── */
   function ent(tag, attrs, padre) {
@@ -350,20 +349,20 @@
   CONSTRUIR['#world_3'] = function (ctx) {
     luces(ctx, '#e8fff8', 1.0, '#ffffff', 0.9);
     // cerezo hasta el techo
-    const h = hueco(ctx, 0.6, 1.4);
-    ent('a-entity', { 'gltf-model': TINY + '24124bd7335c44d29df2e26928cff98c.glb', encajar: `alto: ${(SALA.techo - 0.15).toFixed(2)}; huella: ${Math.max(1.2, h.r * 2.2).toFixed(2)}`,
+    const h = hueco(ctx, 0.6, 2.4);   // lejos del torii: la copa es ancha
+    ent('a-entity', { 'gltf-model': 'modelos/cerezo_opt.glb', encajar: `alto: ${(SALA.techo - 0.15).toFixed(2)}; huella: ${Math.max(1.2, h.r * 2.2).toFixed(2)}`,
       position: pos(h.x, 0, h.z) }, ctx.w);
     // pétalos cayendo por toda el aula
     ent('a-entity', { 'lluvia-petalos': '' }, ctx.w);
     // farolillos de piedra con luz cálida
     for (let k = 0; k < 2; k++) {
       const f = hueco(ctx, 0.3, 1.0);
-      ent('a-entity', { 'gltf-model': TINY + 'b9e81d602f284278b65ff93dd703aecb.glb', encajar: 'alto: 0.9; huella: 0.5', position: pos(f.x, 0, f.z) }, ctx.w);
+      ent('a-entity', { 'gltf-model': 'modelos/farol_opt.glb', encajar: 'alto: 0.9; huella: 0.5', position: pos(f.x, 0, f.z) }, ctx.w);
       ent('a-entity', { light: 'type: point; color: #ffb347; intensity: 1.6; distance: 3', position: pos(f.x, 0.8, f.z) }, ctx.w);
     }
     // el pozo con el mensaje (pellízcalo)
     const pz = hueco(ctx, 0.45, 1.0);
-    ent('a-entity', { 'gltf-model': TINY + '54b114fb59464f7a9f1dcbe083fbbd0e.glb', encajar: 'alto: 1.0; huella: 0.9', position: pos(pz.x, 0, pz.z),
+    ent('a-entity', { 'gltf-model': 'modelos/pozo_opt.glb', encajar: 'alto: 1.0; huella: 0.9', position: pos(pz.x, 0, pz.z),
       class: 'clickable', 'click-toggle': 'target: #mensajePozo', 'data-net': 'pozo' }, ctx.w);
     ent('a-entity', { id: 'mensajePozo', visible: 'false', position: pos(pz.x, 1.7, pz.z), 'mira-a-cabeza': '',
       'etiqueta-viva': 'text: 静かな心は水のよう\nShizukana kokoro wa mizu no you\nUn corazón en calma es como el agua; width: 1.1; height: 0.36; bgColor: #2a0d22; textColor: #ffd7f1; borde: #ffb7e8' }, ctx.w);
