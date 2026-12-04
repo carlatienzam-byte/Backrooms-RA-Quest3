@@ -367,6 +367,38 @@
     ent('a-entity', { id: 'mensajePozo', visible: 'false', position: pos(pz.x, 1.7, pz.z), 'mira-a-cabeza': '',
       'etiqueta-viva': 'text: 静かな心は水のよう\nShizukana kokoro wa mizu no you\nUn corazón en calma es como el agua; width: 1.1; height: 0.36; bgColor: #2a0d22; textColor: #ffd7f1; borde: #ffb7e8' }, ctx.w);
     ent('a-entity', { position: pos(pz.x, 1.25, pz.z), 'etiqueta-viva': 'text: ⛲ Pellizca el pozo; width: 0.5; height: 0.08; borde: #ffb7e8', 'mira-a-cabeza': '' }, ctx.w);
+    // MAQUETAS sobre las mesas (la de la pistola se deja libre): templo, buda, casita, montaña
+    const mesas = SALA.mesas.filter((m) => m !== ctx.D.mesaPistola && m.y < 1.25 && m.area > 0.2);
+    const maquetas = [['templo_opt', 0.95, 0.9], ['buda_opt', 0.6, 0.7], ['casita_opt', 0.9, 0.6], ['mountain_opt', 0.95, 0.5]];
+    maquetas.forEach(([nombre, fr, alto], k) => {
+      const m = mesas[k];
+      if (m) ent('a-entity', { 'gltf-model': `modelos/${nombre}.glb`, encajar: `alto: ${alto}; huella: ${(Math.min(m.ancho, m.fondo) * fr).toFixed(2)}`,
+        position: pos(m.c[0], m.y, m.c[1]), rotation: `0 ${(THREE.MathUtils.radToDeg(-m.ang) + 180).toFixed(0)} 0` }, ctx.w);
+      else { const f = hueco(ctx, 0.4, 1.0); ent('a-entity', { 'gltf-model': `modelos/${nombre}.glb`, encajar: `alto: ${alto + 0.3}; huella: 0.8`, position: pos(f.x, 0, f.z) }, ctx.w); }
+    });
+    // el samurái hace guardia junto al torii
+    {
+      const tx = -ctx.p.n[1], tz = ctx.p.n[0];
+      let sx = ctx.p.x + ctx.p.n[0] * 0.7 + tx * 1.5, sz = ctx.p.z + ctx.p.n[1] * 0.7 + tz * 1.5;
+      if (SALA.holgura(sx, sz) < 0.3) { sx = ctx.p.x + ctx.p.n[0] * 0.7 - tx * 1.5; sz = ctx.p.z + ctx.p.n[1] * 0.7 - tz * 1.5; }
+      if (SALA.holgura(sx, sz) < 0.3) { const f = hueco(ctx, 0.4, 1.0); sx = f.x; sz = f.z; } else ctx.ocupado.push([sx, sz]);
+      ent('a-entity', { 'gltf-model': 'modelos/samurai_opt.glb', encajar: 'alto: 1.8; huella: 1.0', position: pos(sx, 0, sz),
+        rotation: `0 ${THREE.MathUtils.radToDeg(yawDe(ctx.p.n)).toFixed(0)} 0` }, ctx.w);
+    }
+    // la tienda (puesto) si hay un hueco amplio
+    { const f = hueco(ctx, 0.7, 1.2); ent('a-entity', { 'gltf-model': 'modelos/tienda_opt.glb', encajar: `alto: ${Math.min(2.2, SALA.techo - 0.4).toFixed(2)}; huella: ${Math.min(1.8, f.r * 2).toFixed(2)}`,
+      position: pos(f.x, 0, f.z), rotation: `0 ${(Math.random() * 360).toFixed(0)} 0` }, ctx.w); }
+    // la cascada contra una pared libre
+    { const c = sitioPared(ctx, 0.45);
+      if (c) ent('a-entity', { 'gltf-model': 'modelos/cascada_opt.glb', encajar: `alto: ${Math.min(2.3, SALA.techo - 0.3).toFixed(2)}; huella: 1.4`,
+        position: pos(c.x, 0, c.z), rotation: `0 ${THREE.MathUtils.radToDeg(yawDe(c.n)).toFixed(0)} 0` }, ctx.w); }
+    // flores y hierba por el suelo
+    for (let k = 0; k < 3; k++) { const f = hueco(ctx, 0.3, 0.8); ent('a-entity', { 'gltf-model': 'modelos/flores_opt.glb', encajar: 'alto: 0.45; huella: 0.6', position: pos(f.x, 0, f.z), rotation: `0 ${k * 120} 0` }, ctx.w); }
+    for (let k = 0; k < 3; k++) { const f = hueco(ctx, 0.3, 0.8); ent('a-entity', { 'gltf-model': 'modelos/grass_opt.glb', encajar: 'alto: 0.35; huella: 0.7', position: pos(f.x, 0, f.z), rotation: `0 ${k * 90} 0` }, ctx.w); }
+    // farolillos de papel colgando del techo
+    for (let k = 0; k < 2; k++) { const f = hueco(ctx, 0.3, 0.6); ent('a-entity', { 'gltf-model': 'modelos/farolillos_opt.glb', encajar: 'alto: 0.6; huella: 1.2', position: pos(f.x, SALA.techo - 0.75, f.z), rotation: `0 ${k * 70} 0` }, ctx.w); }
+    // el techo se abre al cielo japonés
+    ent('a-entity', { 'gltf-model': 'modelos/cielo_jp_opt.glb', 'cielo-techo': '', position: pos(SALA.centro[0], 0, SALA.centro[1]) }, ctx.w);
     // torii de vuelta (pegado a la pared del portal)
     const t = portalVuelta(ctx, 'torii');
     t.innerHTML += `
@@ -378,6 +410,40 @@
                animation="dur: 4000; loop: true; property: rotation; to: 0 0 360; easing: linear"></a-torus>
       <a-entity light="color: #ff66cc; distance: 4; intensity: 1.5; type: point" position="0 1.6 0.5"></a-entity>`;
   };
+
+  /* Cielo en el techo: la cúpula del cielo se recorta por encima del techo real,
+     así parece que el techo se ha abierto. Se dibuja sin profundidad para que
+     el techo real (oclusión) no lo tape. */
+  AFRAME.registerComponent('cielo-techo', {
+    init: function () {
+      this.el.addEventListener('model-loaded', () => {
+        const o = this.el.getObject3D('mesh'); if (!o) return;
+        o.updateMatrixWorld(true);
+        const caja = new THREE.Box3().setFromObject(o), t = caja.getSize(new V3()), c = caja.getCenter(new V3());
+        const s = 40 / Math.max(t.x, t.z, 0.01);
+        o.scale.setScalar(s); o.position.set(-c.x * s, -c.y * s + SALA.techo, -c.z * s);
+        const sc = this.el.sceneEl; if (sc.renderer) sc.renderer.localClippingEnabled = true;
+        const w1 = document.querySelector('#sala').object3D; w1.updateMatrixWorld(true);
+        const yTecho = new V3(0, SALA.techo - 0.03, 0).applyMatrix4(w1.matrixWorld).y;
+        const plano = new THREE.Plane(new V3(0, 1, 0), -yTecho);
+        // máscara con la forma del techo: el cielo solo se ve «a través» del techo
+        const forma = new THREE.Shape(SALA.suelo.map(([x, z]) => new THREE.Vector2(x, -z)));
+        const geo = new THREE.ShapeGeometry(forma); geo.rotateX(-Math.PI / 2);
+        const mascara = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+          stencilWrite: true, stencilRef: 2, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp }));
+        mascara.position.y = SALA.techo - 0.02; mascara.renderOrder = -60; mascara.frustumCulled = false;
+        this.el.parentNode.object3D.add(mascara); this.mascara = mascara;
+        o.traverse((n) => {
+          if (!n.isMesh) return;
+          (Array.isArray(n.material) ? n.material : [n.material]).forEach((m) => {
+            m.clippingPlanes = [plano]; m.side = THREE.DoubleSide; m.depthTest = false; m.depthWrite = false;
+            m.stencilWrite = true; m.stencilRef = 2; m.stencilFunc = THREE.EqualStencilFunc; m.needsUpdate = true;
+          });
+          n.renderOrder = -50; n.frustumCulled = false;
+        });
+      });
+    }
+  });
 
   /* Pétalos de cerezo cayendo por el aula (solo dentro del suelo) */
   AFRAME.registerComponent('lluvia-petalos', {
