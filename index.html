@@ -1,6 +1,142 @@
 <!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Backrooms RA · Quest 3</title></head>
-<body style="background:#000;color:#f0e68c;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center">
-<div><h1 style="letter-spacing:.2em">BACKROOMS RA</h1><p style="opacity:.7">Realidad aumentada para Meta Quest 3 · en construcción</p></div>
-</body></html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Backrooms RA · Quest 3</title>
+  <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.5.4/dist/aframe-extras.min.js"></script>
+  <!-- 👥 multiusuario sin servidor -->
+  <script src="lib/trystero.min.js"></script>
+  <!-- 🏫 el aula real, el núcleo de RA y los mundos -->
+  <script src="js/ra-sala.js?v=2"></script>
+  <script src="js/ra-core.js?v=2"></script>
+  <script src="js/capitan.js?v=2"></script>
+  <script src="js/multijugador.js?v=2"></script>
+  <script src="js/entrada.js?v=2"></script>
+  <script src="js/ra-mundos.js?v=2"></script>
+  <style>
+    body { margin: 0; background: #000; }
+    #start-overlay { position: fixed; inset: 0; z-index: 9999; background: #000; display: flex; flex-direction: column;
+      align-items: center; justify-content: safe center; gap: 18px; padding: 24px 16px; overflow-y: auto;
+      font-family: sans-serif; color: #fff; box-sizing: border-box; }
+    #start-overlay h1 { margin: 0; font-size: 2rem; letter-spacing: .2em; font-weight: normal; color: #f0e68c; }
+    #start-overlay .sub { opacity: .55; letter-spacing: .1em; text-transform: uppercase; font-size: .8rem; margin-top: -10px; }
+    #start-overlay .ayuda { font-size: .92rem; opacity: .7; max-width: 36em; text-align: center; line-height: 1.55; }
+    #start-overlay .aviso { font-size: .82rem; color: #ffd23f; opacity: .85; max-width: 36em; text-align: center; line-height: 1.5;
+      border: 1px solid #ffd23f55; border-radius: 8px; padding: 8px 12px; }
+    .boton { padding: 14px 40px; font-size: 1.1rem; letter-spacing: .1em; background: transparent; border: 2px solid #f0e68c;
+      color: #f0e68c; border-radius: 6px; cursor: pointer; }
+    .boton:hover { background: #f0e68c; color: #000; }
+    .boton.sec { border-width: 1px; font-size: .85rem; padding: 8px 18px; opacity: .75; }
+    #hud { position: fixed; left: 12px; top: 12px; z-index: 50; font-family: sans-serif; color: #f0e68c; background: rgba(0,0,0,.6);
+      padding: 8px 12px; border-radius: 6px; font-size: 13px; display: none; flex-direction: column; gap: 6px; max-width: 60vw; }
+    body.simulando #hud { display: flex; }
+    #hud button { background: transparent; color: #f0e68c; border: 1px solid #f0e68c; border-radius: 4px; padding: 5px 9px; font-size: 13px; cursor: pointer; text-align: left; }
+    #hud-aviso { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; background: rgba(0,0,0,.7); color: #f0e68c;
+      font-family: sans-serif; padding: 8px 16px; border-radius: 18px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+    body.en-xr #hud, body.en-xr #hud-aviso { display: none; }
+  </style>
+</head>
+<body>
+
+<!-- 🎬 PANTALLA DE INICIO (js/entrada.js añade nombre, interruptores y créditos) -->
+<div id="start-overlay">
+  <h1>BACKROOMS RA</h1>
+  <div class="sub">Realidad aumentada · Meta Quest 3</div>
+  <div class="ayuda">
+    Tu <b>aula</b> se convierte en los Backrooms. Los portales a los mundos aparecen en las <b>paredes</b>,
+    el <b>Capitán Clark</b> recorre la clase y la <b>pistola de flores</b> espera encima de una mesa.<br>
+    ✋ Pellizco pulgar-índice = clic · palma izquierda hacia ti = menú · pistola: «pistola con los dedos» y baja el pulgar.
+  </div>
+  <div class="aviso">
+    Antes de empezar: el aula tiene que estar escaneada en el Quest (Ajustes › Entorno físico › Configuración del espacio).
+    Para jugar varios a la vez, empezad todos desde la <b>misma marca del suelo mirando a la pizarra</b>.
+    Y en clase, <b>siempre andando, nunca corriendo</b>.
+  </div>
+  <button id="start-btn" class="boton">▶ ENTRAR</button>
+  <button id="sim-btn" class="boton sec">🖥️ Probar en el ordenador (aula simulada)</button>
+</div>
+
+<!-- 📟 Panel del ordenador (solo en la simulación) -->
+<div id="hud">
+  <div id="hud-red">⚪ conectando…</div>
+  <div style="opacity:.7">WASD para andar · arrastra para mirar · clic en portales y objetos · con la pistola: clic o F</div>
+  <button onclick="MR.fundido(() => goWorld('#world_1'))">🏠 Volver al hub</button>
+  <button onclick="RA.calibrar()">📍 Calibrar aquí</button>
+  <button onclick="RA.alternarVerSala()">🧱 Ver / ocultar la sala</button>
+</div>
+<div id="hud-aviso"></div>
+
+<a-scene gltf-model="dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.7/"
+         renderer="colorManagement: true"
+         webxr="requiredFeatures: local-floor; optionalFeatures: hand-tracking, plane-detection, mesh-detection, depth-sensing, hit-test"
+         xr-mode-ui="enabled: false"
+         loading-screen="enabled: false">
+
+  <!-- 🎮 JUGADOR: en RA el rig no se mueve (la persona camina de verdad) -->
+  <a-entity id="playerRig" movement-controls="speed: 0.15; fly: false; enabled: false">
+    <a-entity id="camara" camera look-controls position="0 1.6 0"
+              raycaster="objects: .clickable; far: 15" cursor="rayOrigin: mouse"></a-entity>
+    <!-- ✋ MANOS: pellizco = clic -->
+    <a-entity id="manoDer" hand-tracking-controls="hand: right; modelColor: #f0e68c; modelOpacity: 0.5" mano-puntero="hand: right"></a-entity>
+    <a-entity id="manoIzq" hand-tracking-controls="hand: left; modelColor: #f0e68c; modelOpacity: 0.5" mano-puntero="hand: left"></a-entity>
+    <!-- 🎮 Mandos (si alguien los coge: gatillo = clic / disparo) -->
+    <a-entity id="mandoDer" laser-controls="hand: right" raycaster="objects: .clickable; far: 12" cursor="downEvents: triggerdown; upEvents: triggerup"></a-entity>
+    <a-entity id="mandoIzq" laser-controls="hand: left" raycaster="objects: .clickable; far: 12" cursor="downEvents: triggerdown; upEvents: triggerup"></a-entity>
+  </a-entity>
+
+  <!-- 🖐️ MENÚ DE LA MUÑECA IZQUIERDA (al mirar la palma) -->
+  <a-entity id="menuMuneca" menu-muneca>
+    <a-entity data-boton="hub"      position="0 0.1 0"    etiqueta-viva="text: 🏠 Volver al hub; width: 0.17; height: 0.045; borde: #f0e68c"></a-entity>
+    <a-entity data-boton="calibrar" position="0 0.05 0"   etiqueta-viva="text: 📍 Calibrar aquí; width: 0.17; height: 0.045; borde: #f0e68c"></a-entity>
+    <a-entity data-boton="sala"     position="0 0 0"      etiqueta-viva="text: 🧱 Ver sala; width: 0.17; height: 0.045; borde: #f0e68c"></a-entity>
+    <a-entity data-boton="escanear" position="0 -0.05 0"  etiqueta-viva="text: 🔄 Escanear aula; width: 0.17; height: 0.045; borde: #f0e68c"></a-entity>
+    <a-entity id="infoRed" position="0 -0.095 0" etiqueta-viva="text: ⚪ conectando…; width: 0.17; height: 0.035; bgColor: #000000; textColor: #cccccc"></a-entity>
+  </a-entity>
+
+  <!-- 👥 Nombres de los compañeros (en RA ya los ves: solo etiqueta y anillo) -->
+  <a-entity id="avatares"></a-entity>
+
+  <!-- 🏫 EL AULA: todo lo de dentro va en coordenadas compartidas (origen calibrado) -->
+  <a-entity id="sala">
+    <!-- HUB: el aula convertida en Backrooms -->
+    <a-entity id="world_1" data-world>
+      <a-entity light="type: ambient; color: #fff3e0; intensity: 0.9"></a-entity>
+      <a-entity light="type: directional; color: #ffffff; intensity: 0.9" position="2 5 3"></a-entity>
+      <a-entity id="techoHub"></a-entity>
+      <a-entity id="portales"></a-entity>
+      <!-- 👻 CAPITÁN CLARK y 🔫 PISTOLA DE FLORES (js/capitan.js) -->
+      <a-entity id="capitan" capitan-perseguidor></a-entity>
+      <a-entity id="pistola" pistola-flores></a-entity>
+    </a-entity>
+    <!-- Aquí se construye el mundo que invade el aula (js/ra-mundos.js) -->
+    <a-entity id="mundos"></a-entity>
+  </a-entity>
+</a-scene>
+
+<script>
+  (function () {
+    const ov = document.getElementById('start-overlay');
+    const sc = document.querySelector('a-scene');
+    const quitar = () => { ov.style.display = 'none'; };
+    function simular() {
+      quitar();
+      RA.sim = true;
+      const arrancar = () => RA.empezar();
+      if (sc.hasLoaded) arrancar(); else sc.addEventListener('loaded', arrancar);
+    }
+    document.getElementById('start-btn').addEventListener('click', async () => {
+      let ar = false;
+      try { ar = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch (e) {}
+      if (ar && !RA.sim) { quitar(); sc.enterAR().catch((e) => { console.warn(e); ov.style.display = 'flex'; }); }
+      else simular();
+    });
+    document.getElementById('sim-btn').addEventListener('click', simular);
+    // al empezar: el hub con su ambiente (música, luz amarillenta…)
+    sc.addEventListener('ra-empieza', () => goWorld('#world_1'));
+    if (new URLSearchParams(location.search).get('sim') === '1') document.getElementById('start-btn').textContent = '▶ ENTRAR (aula simulada)';
+  })();
+</script>
+</body>
+</html>
