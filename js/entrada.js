@@ -103,7 +103,8 @@
     cred.innerHTML = 'Créditos: «<a href="https://sketchfab.com/3d-models/deckards-sidearm-from-blade-runner-8c9c778d49864cd1bdc7661cba097b7d" target="_blank" rel="noopener">Deckard\'s Sidearm from Blade Runner</a>» de Glowbox 3D · ' +
       '«<a href="https://sketchfab.com/3d-models/bouquet-a9ee071fef3543a39317ae2368e6f852" target="_blank" rel="noopener">Bouquet</a>» de naira001 ' +
       '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modelos optimizados) · ' +
-      'disparos: «<a href="https://freesound.org/s/883068/" target="_blank" rel="noopener">A 1911 handgun being shot 5x times</a>» de serutonin-deprivd (Freesound, recortado en cinco).';
+      'disparos: «<a href="https://freesound.org/s/883068/" target="_blank" rel="noopener">A 1911 handgun being shot 5x times</a>» de serutonin-deprivd (Freesound, recortado en cinco) · ' +
+      '<a href="creditos.html" target="_blank" rel="noopener"><b>Todos los créditos de los modelos 3D</b></a>.';
     cred.querySelectorAll('a').forEach((a) => { a.style.color = '#f0e68c'; a.addEventListener('click', (e) => e.stopPropagation()); });
     ov.appendChild(cred);
 
