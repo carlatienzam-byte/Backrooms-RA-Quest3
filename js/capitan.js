@@ -405,11 +405,21 @@
       sonar('impacto', 0.9);
       this.reaccionar();
     },
+    /* Fin del tambaleo: vuelve a andar/correr/quieto. OJO: el temporizador puede
+       saltar unas décimas de milisegundo ANTES de «aturdidoHasta» y entonces
+       ponerAnim() no hacía nada: se quedaba sin animación (en cruz). Ahora se
+       borra el aturdimiento primero, y tick() lo vigila por si acaso. */
+    volverDeImpacto: function () {
+      clearTimeout(this.tReaccion);
+      this.aturdidoHasta = 0;
+      this.animActual = '';
+      this.ponerAnim(this.tipoAnim || 'quieto');
+    },
     reaccionar: function () {
       const cfg = CLARK_CFG, clip = this.buscarClip(cfg.animImpacto);
       this.aturdidoHasta = performance.now() + cfg.aturdido;
       clearTimeout(this.tReaccion);
-      this.tReaccion = setTimeout(() => { this.animActual = ''; this.ponerAnim(this.tipoAnim || 'quieto'); }, cfg.aturdido);
+      this.tReaccion = setTimeout(() => this.volverDeImpacto(), cfg.aturdido);
       if (!clip || this.mixer) return;
       // alternar «X» / «X*» obliga a reiniciar la animación aunque ya se esté viendo
       this.alterno = !this.alterno;
@@ -423,13 +433,21 @@
     rebobinar: function (fundido, previas) {
       const am = this.cuerpo.components['animation-mixer'];
       if (!am || !am.activeActions) return;
-      // animation-mixer para en seco la animación anterior: se recupera tal como
-      // estaba y se funde con la nueva, para que nunca haya un instante sin pose (en T)
-      const vieja = (previas || []).find((p) => !am.activeActions.includes(p.accion));
-      if (vieja) { const v = vieja.accion; v.enabled = true; v.play(); v.time = vieja.tiempo; v.setEffectiveWeight(vieja.peso); }
+      previas = previas || [];
+      // animation-mixer para en seco (o a medias) lo que se veía: se recupera tal cual
+      // estaba y se apaga poco a poco mientras entra lo nuevo. Los pesos siempre suman 1:
+      // nunca hay un instante «sin animación», que es cuando el modelo se pone en cruz.
+      const otras = previas.filter((p) => !am.activeActions.includes(p.accion));
+      const misma = previas.some((p) => am.activeActions.includes(p.accion));
+      const total = otras.reduce((s, p) => s + p.peso, 0);
+      otras.forEach((p) => {
+        const v = p.accion; v.enabled = true; v.play(); v.time = p.tiempo;
+        v.setEffectiveWeight(p.peso / total); v.fadeOut(fundido);
+      });
       am.activeActions.forEach((a) => {
         a.reset(); a.play();
-        if (vieja) a.crossFadeFrom(vieja.accion, fundido, false); else a.fadeIn(fundido);
+        if (otras.length) a.fadeIn(fundido);
+        else a.setEffectiveWeight(1);   // misma animación otra vez (dos balazos seguidos) o recién aparecido
       });
     },
     // animaciones que se están viendo ahora mismo (con su instante y su peso)
@@ -584,6 +602,8 @@
       const dt = Math.min(0.1, (dtMs || 16) / 1000), ahora = performance.now();
       const activo = clarkActivo() && NAV.anda;
       if (!activo) { this.el.object3D.visible = false; const p = this.el.components.sound__pasos; if (p && p.isPlaying) p.stopSound(); return; }
+      // red de seguridad: terminado el tambaleo, nunca se queda con la animación del impacto
+      if (this.animActual === 'impacto' && ahora >= (this.aturdidoHasta || 0)) this.volverDeImpacto();
       if (soyAutoridad()) { this.simular(dt, ahora); this.enviar(ahora); }
       else this.aplicarRemoto(dt);
       // dibujar
