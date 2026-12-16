@@ -39,7 +39,8 @@
   const V3 = THREE.Vector3;
 
   window.CLARK_CFG = {
-    modelo: 'models/capitan.glb?v=1',   // Capitán Clark con esqueleto y la cojera ya incorporada
+    modelo: 'models/capitan.glb?v=2',   // con la animación «recibir impacto» (Hit_Reaction)
+      // Capitán Clark con esqueleto y la cojera ya incorporada
     escala: 2.6,                   // altura máxima (m); en el aula se ajusta al techo (techo − 25 cm)
     escalaMax: 2.6,
     giro: 0,
@@ -50,7 +51,10 @@
     velAndar: 0.45, velCorrer: 0.85,
     vision: 12, alcance: 0.7,
     gracia: 15000, aviso: 2000, reaparicion: 45000,
-    distAparicion: 3.5
+    distAparicion: 3.5,
+    // Seis balazos para convertirlo en flores (como en la app de móvil); a cada uno
+    // reacciona y, tras el tambaleo, sigue hacia quien le ha disparado
+    vida: 6, animImpacto: 'Hit_Reaction', aturdido: 800
   };
   window.PISTOLA_CFG = {
     modelo: 'models/pistola.glb',
@@ -372,11 +376,69 @@
         : tipo === 'andar' ? this.buscarClip(cfg.animAndar) : (quieto || this.buscarClip(cfg.animAndar));
       this.tipoAnim = tipo;
       if (this.mixer) return;   // animación externa: el ritmo se ajusta en tick()
+      if (performance.now() < (this.aturdidoHasta || 0)) return;   // termina antes la reacción al impacto
       const ritmo = tipo === 'correr' ? 2.2 : (tipo === 'quieto' && !quieto) ? 0 : 1.4;
       const clave = nombre + '@' + ritmo;
       if (!nombre || clave === this.animActual) return;
       this.animActual = clave;
-      this.cuerpo.setAttribute('animation-mixer', { clip: nombre, crossFadeDuration: 0.3, timeScale: ritmo });
+      const cambiaClip = (this.cuerpo.getAttribute('animation-mixer') || {}).clip !== nombre;
+      const previas = cambiaClip ? this.accionesVivas() : [];
+      this.cuerpo.setAttribute('animation-mixer', { clip: nombre, loop: 'repeat', crossFadeDuration: 0.3, timeScale: ritmo });
+      if (cambiaClip) this.rebobinar(0.3, previas);
+    },
+    // Un impacto de bala: reacción, sonido y, al sexto, flores (sin marcador de vida)
+    golpe: function (desdeRed, n, x, z) {
+      if (this.estado === 'flores' || this.estado === 'espera') return;
+      const ahora = performance.now();
+      this.impactos = this.impactos || 0;
+      if (desdeRed) { if (!(n > this.impactos)) return; this.impactos = n; }
+      else { if (ahora - (this.tGolpe || 0) < 120) return; this.impactos++; }
+      this.tGolpe = ahora;
+      // quién ha disparado (para ir a por él), en coordenadas compartidas del aula
+      if (!desdeRed) { const h = MR.cabezaLocal ? MR.cabezaLocal() : MR.cabeza(); x = h.x; z = h.z; }
+      if (!desdeRed && window.RED) RED.emitir({ t: 'clark-golpe', n: this.impactos, x: +x.toFixed(2), z: +z.toFixed(2) });
+      if (soyAutoridad() && typeof x === 'number') {
+        if (this.estado === 'deambula' || this.estado === 'aviso') this.cambiar('busca');
+        this.ultimoVisto = [x, z]; this.camino = null; this.limiteBusca = 15000;
+      }
+      if (this.impactos >= CLARK_CFG.vida) return this.convertir(desdeRed);
+      sonar('impacto', 0.9);
+      this.reaccionar();
+    },
+    reaccionar: function () {
+      const cfg = CLARK_CFG, clip = this.buscarClip(cfg.animImpacto);
+      this.aturdidoHasta = performance.now() + cfg.aturdido;
+      clearTimeout(this.tReaccion);
+      this.tReaccion = setTimeout(() => { this.animActual = ''; this.ponerAnim(this.tipoAnim || 'quieto'); }, cfg.aturdido);
+      if (!clip || this.mixer) return;
+      // alternar «X» / «X*» obliga a reiniciar la animación aunque ya se esté viendo
+      this.alterno = !this.alterno;
+      this.animActual = 'impacto';
+      const previas = this.accionesVivas();
+      this.cuerpo.setAttribute('animation-mixer', { clip: clip + (this.alterno ? '*' : ''), loop: 'once', clampWhenFinished: true, crossFadeDuration: 0.12, timeScale: 1.6 });
+      this.rebobinar(0.12, previas);
+    },
+    /* animation-mixer reutiliza la misma acción de three.js: si ya terminó una vez
+       o se apagó al fundirse, el modelo se queda en pose de reposo (en T). Se rebobina. */
+    rebobinar: function (fundido, previas) {
+      const am = this.cuerpo.components['animation-mixer'];
+      if (!am || !am.activeActions) return;
+      // animation-mixer para en seco la animación anterior: se recupera tal como
+      // estaba y se funde con la nueva, para que nunca haya un instante sin pose (en T)
+      const vieja = (previas || []).find((p) => !am.activeActions.includes(p.accion));
+      if (vieja) { const v = vieja.accion; v.enabled = true; v.play(); v.time = vieja.tiempo; v.setEffectiveWeight(vieja.peso); }
+      am.activeActions.forEach((a) => {
+        a.reset(); a.play();
+        if (vieja) a.crossFadeFrom(vieja.accion, fundido, false); else a.fadeIn(fundido);
+      });
+    },
+    // animaciones que se están viendo ahora mismo (con su instante y su peso)
+    accionesVivas: function () {
+      const am = this.cuerpo.components['animation-mixer'];
+      if (!am || !am.mixer) return [];
+      return am.mixer._actions.filter((a) => a.enabled && a.getEffectiveWeight() > 0.05)
+        .sort((a, b) => b.getEffectiveWeight() - a.getEffectiveWeight())
+        .map((a) => ({ accion: a, tiempo: a.time, peso: a.getEffectiveWeight() }));
     },
 
     /* ── cambios de estado ── */
@@ -390,6 +452,7 @@
     },
     aparecer: function (x, z) {
       this.pos.set(x, 0, z); this.camino = null;
+      this.impactos = 0; this.aturdidoHasta = 0;
       this.ramo.object3D.visible = false;
       this.cambiar('deambula');
     },
@@ -445,6 +508,8 @@
     },
     simular: function (dt, ahora) {
       const cfg = CLARK_CFG, objs = objetivos();
+      // tambaleándose por un balazo: no se mueve hasta que acaba la reacción
+      if (ahora < (this.aturdidoHasta || 0) && this.estado !== 'espera' && this.estado !== 'flores') return;
       switch (this.estado) {
         case 'espera':
         case 'flores':
@@ -494,6 +559,7 @@
     /* ── red ── */
     recibir: function (d) {
       if (d.t === 'clark-flores') return this.convertir(true);
+      if (d.t === 'clark-golpe') return this.golpe(true, d.n, d.x, d.z);
       if (d.t === 'clark-pilla') { if (d.id === RED_ID() && enHub()) susto(); return; }
       if (d.t === 'clark-ruido') { if (soyAutoridad()) this.oir(d.x, d.z, d.r); return; }
       if (d.t === 'clark' && !soyAutoridad()) this.remoto = d;
@@ -820,7 +886,7 @@
           for (let s = 0; s <= n && !fin; s++) {
             const q = a.clone().lerp(b, s / n);
             const radio = 0.45 * CLARK_CFG.escala / 1.85;   // la zona de impacto crece con él
-            if (q.y > -0.1 && q.y < CLARK_CFG.escala + 0.1 && Math.hypot(q.x - c.x, q.z - c.z) < radio) { fin = true; clark.convertir(false); }
+            if (q.y > -0.1 && q.y < CLARK_CFG.escala + 0.1 && Math.hypot(q.x - c.x, q.z - c.z) < radio) { fin = true; clark.golpe(false); this.chispa(q, true); }
           }
         }
         // ¿Choca con una pared o se sale?
@@ -836,8 +902,8 @@
         p.obj.position.copy(b);
       }
     },
-    chispa: function (q) {
-      sonar('impacto', 0.5);
+    chispa: function (q, silencio) {
+      if (!silencio) sonar('impacto', 0.5);
       const m = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false }));
       m.position.copy(q); document.querySelector('#world_1').object3D.add(m);
       const t0 = performance.now();

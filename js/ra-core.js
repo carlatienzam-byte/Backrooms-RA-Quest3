@@ -356,7 +356,9 @@
   const ARTIC = ['wrist', 'thumb-tip', 'index-finger-tip', 'index-finger-phalanx-proximal',
     'index-finger-metacarpal', 'pinky-finger-metacarpal', 'middle-finger-metacarpal', 'middle-finger-tip',
     // para el gesto de la pistola (js/capitan.js)
-    'index-finger-phalanx-intermediate', 'middle-finger-phalanx-proximal', 'ring-finger-tip', 'ring-finger-phalanx-proximal'];
+    'index-finger-phalanx-intermediate', 'middle-finger-phalanx-proximal', 'ring-finger-tip', 'ring-finger-phalanx-proximal',
+    // para saber hacia dónde mira la palma (nudillo del meñique)
+    'pinky-finger-phalanx-proximal'];
 
   AFRAME.registerComponent('mano-puntero', {
     schema: { hand: { default: 'right', oneOf: ['left', 'right'] }, alcance: { default: 12 } },
@@ -419,10 +421,14 @@
     },
     comprobarPalma: function () {
       const w = this.j['wrist'];
-      const a = this.j['index-finger-metacarpal'].clone().sub(w), b = this.j['pinky-finger-metacarpal'].clone().sub(w);
+      // Con los NUDILLOS (índice y meñique): los metacarpianos están casi pegados a
+      // la muñeca y la dirección de la palma salía temblorosa.
+      const a = this.j['index-finger-phalanx-proximal'].clone().sub(w), b = this.j['pinky-finger-phalanx-proximal'].clone().sub(w);
       if (this.data.hand === 'left') this.normalPalma.crossVectors(b, a); else this.normalPalma.crossVectors(a, b);
       this.normalPalma.normalize();
-      this.palma = this.normalPalma.dot(MR.cabeza().sub(w).normalize()) > 0.55;
+      const d = this.normalPalma.dot(MR.cabeza().sub(w).normalize());
+      // con margen: se abre al mirar la palma de frente y no se cierra por girarla un poco
+      this.palma = this.palma ? d > 0.3 : d > 0.6;
     },
     tick: function (t) {
       if (!this.leerArticulaciones()) {
@@ -436,14 +442,7 @@
       else if (this.pinzado && d > 0.045) this.pinzado = false;
       this.comprobarPalma();
       if (this.data.hand === 'left' && MR.menuVisible) { this.ocultar(); return; }
-      // toque directo del índice derecho sobre los botones del menú
-      if (this.data.hand === 'right' && MR.menuVisible && t - this.ultimoToque > 700) {
-        const punta = this.j['index-finger-tip'];
-        for (const b of document.querySelectorAll('.boton-menu')) {
-          if (!MR.visible3D(b.object3D)) continue;
-          if (b.object3D.getWorldPosition(new V3()).distanceTo(punta) < 0.035) { this.ultimoToque = t; b.emit('click', { cursorEl: this.el }); break; }
-        }
-      }
+      // (el toque directo con el índice derecho sobre el menú lo gestiona menu-muneca)
       // con la pistola en la mano derecha, esa mano no tiene rayo
       if (this.data.hand === 'right' && window.PISTOLA && PISTOLA.enMano) { this.ocultar(); return; }
       const H = MR.cabeza(), yaw = MR.yawCabeza(), lado = this.data.hand === 'right' ? 1 : -1;
@@ -463,6 +462,17 @@
   });
 
   /* ───────── MENÚ de la muñeca izquierda ───────── */
+  // Un «clic» corto al pulsar un botón del menú con el dedo
+  let ctxPitido = null;
+  function pitido() {
+    try {
+      ctxPitido = ctxPitido || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctxPitido.createOscillator(), g = ctxPitido.createGain(), t = ctxPitido.currentTime;
+      o.frequency.value = 1400; g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      o.connect(g).connect(ctxPitido.destination); o.start(t); o.stop(t + 0.08);
+    } catch (e) {}
+  }
+
   AFRAME.registerComponent('menu-muneca', {
     init: function () {
       this.botones = {};
@@ -482,17 +492,53 @@
       }
     },
     tick: function () {
+      const ahora = performance.now();
       const izq = document.querySelector('#manoIzq'), m = izq && izq.components['mano-puntero'];
-      const visible = !!(m && m.seguida && m.palma);
+      const ve = !!(m && m.seguida && m.palma);
+      // Al acercar el índice derecho, esa mano tapa a la izquierda y el seguimiento
+      // parpadea: el menú aguanta 0,6 s quieto en su sitio.
+      if (ve) this.hasta = ahora + 600;
+      const visible = ve || (this.el.object3D.visible && ahora < (this.hasta || 0));
       MR.menuVisible = visible;
       this.el.object3D.visible = visible;
-      if (!visible) return;
+      if (!visible) { this.resaltar(null); return; }
       const b = this.botones;
       if (b.hub) b.hub.object3D.visible = MR.mundoActual !== '#world_1';
       if (b.sala) b.sala.setAttribute('etiqueta-viva', 'text', RA.verSala ? '🧱 Ocultar sala' : '🧱 Ver sala');
-      const p = m.j['middle-finger-metacarpal'].clone().lerp(m.j['wrist'], 0.5).addScaledVector(m.normalPalma, 0.09);
-      this.el.object3D.position.copy(p);
-      this.el.object3D.lookAt(MR.cabeza());
+      if (ve) {
+        // sobre el centro de la palma, mirando a la cara
+        const p = m.j['middle-finger-phalanx-proximal'].clone().lerp(m.j['wrist'], 0.5).addScaledVector(m.normalPalma, 0.09);
+        this.el.object3D.position.copy(p);
+        this.el.object3D.lookAt(MR.cabeza());
+      }
+      this.tocarConIndice(ahora);
+    },    // El índice derecho pulsa en CUALQUIER punto del botón (antes solo en su centro)
+    tocarConIndice: function (ahora) {
+      const der = document.querySelector('#manoDer'), md = der && der.components['mano-puntero'];
+      if (!md || !md.seguida) { this.resaltar(null); return; }
+      const punta = md.j['index-finger-tip'];
+      let sobre = null, z = 1;
+      for (const b of Object.values(this.botones)) {
+        if (!b.object3D.visible) continue;
+        const et = b.getAttribute('etiqueta-viva') || {};
+        b.object3D.updateMatrixWorld(true);
+        const loc = b.object3D.worldToLocal(punta.clone());
+        if (Math.abs(loc.x) < (et.width || 0.17) / 2 + 0.006 && Math.abs(loc.y) < (et.height || 0.045) / 2 + 0.008 && loc.z > -0.04 && loc.z < 0.06) { sobre = b; z = loc.z; break; }
+      }
+      this.resaltar(sobre);
+      // se pulsa al llegar el dedo al botón; para volver a pulsar hay que retirarlo
+      if (sobre && z < 0.015 && !this.pulsado && ahora - (this.tPulsar || 0) > 500) {
+        this.pulsado = true; this.tPulsar = ahora;
+        pitido();
+        sobre.emit('click', { cursorEl: der });
+      }
+      if (!sobre || z > 0.03) this.pulsado = false;
+    },
+    resaltar: function (b) {
+      if (b === this.resaltado) return;
+      if (this.resaltado) this.resaltado.setAttribute('etiqueta-viva', 'bgColor', '#1b1b1b');
+      if (b) b.setAttribute('etiqueta-viva', 'bgColor', '#5a5212');
+      this.resaltado = b;
     }
   });
 
