@@ -17,6 +17,10 @@
    · La PISTOLA flota en el pasillo de salida. Al pasar por encima se
      coge. Disparo:
        ✋ manos  → «pistola con los dedos» y bajar el pulgar sobre el índice
+                   (índice estirado, anular doblado; el corazón da igual).
+                   Un láser sale del cañón cuando el gesto se reconoce: amarillo =
+                   listo para disparar, gris = sube el pulgar para volver a cargar.
+                   ?depurar=1 muestra las medidas de la mano junto a la muñeca.
        🎮 mandos → gatillo derecho
        🖱️ escritorio → clic o tecla F
      Si el proyectil le da, el capitán se convierte en un ramo de flores
@@ -611,6 +615,12 @@
 
   /* ═════════════ PISTOLA ═════════════ */
   const PISTOLA = window.PISTOLA = { enMano: false, ultimoDisparo: 0, gatillo: false };
+  const DEPURAR_MANO = new URLSearchParams(location.search).get('depurar') === '1';
+  // distancia de un punto P al segmento AB
+  function distSegmento(P, A, B) {
+    const ab = new V3().subVectors(B, A), t = Math.max(0, Math.min(1, new V3().subVectors(P, A).dot(ab) / Math.max(ab.lengthSq(), 1e-8)));
+    return P.distanceTo(A.clone().addScaledVector(ab, t));
+  }
   AFRAME.registerComponent('pistola-flores', {
     init: function () {
       const el = this.el, cfg = PISTOLA_CFG;
@@ -677,7 +687,7 @@
       this.halo.object3D.visible = true;
       PISTOLA.enMano = false;
     },
-    soltar: function () { if (PISTOLA.enMano) this.colocarEnSitio(); },
+    soltar: function () { if (PISTOLA.enMano) { this.colocarEnSitio(); if (this.laser) this.laser.visible = false; } },
     coger: function () {
       PISTOLA.enMano = true;
       this.el.classList.remove('clickable');
@@ -713,17 +723,63 @@
       pos.set(0.18, -0.2, -0.45).applyQuaternion(quat).add(co.getWorldPosition(new V3()));
       return 'raton';
     },
-    // Gesto «pistola con los dedos»: índice estirado, corazón doblado; disparo al bajar el pulgar
+    /* Gesto «pistola con los dedos» con la mano derecha:
+       · índice ESTIRADO y anular DOBLADO (el corazón puede ir como quiera);
+       · disparo al BAJAR el pulgar sobre el lateral del índice; para volver a
+         disparar hay que subirlo otra vez.
+       Todas las medidas son proporcionales al tamaño de la mano (L = muñeca →
+       nudillo del corazón), así vale igual para manos grandes y pequeñas.
+       El umbral del pulgar se adapta a cada persona (lo alto que lo sube) y hay
+       un margen de 0,35 s para los parpadeos del seguimiento (con la mano en
+       pistola, el dorso tapa los dedos a las cámaras del casco). */
     gesto: function () {
+      const ahora = performance.now();
       const mano = document.querySelector('#manoDer'), c = mano && mano.components['mano-puntero'];
-      if (!c || !c.seguida || !c.j['middle-finger-tip']) return;
-      const j = c.j, w = j['wrist'];
-      const indiceEstirado = j['index-finger-tip'].distanceTo(w) > 0.14;
-      const corazonDoblado = j['middle-finger-tip'].distanceTo(w) < 0.115;
-      const dPulgar = j['thumb-tip'].distanceTo(j['index-finger-phalanx-proximal']);
-      if (!indiceEstirado || !corazonDoblado) { PISTOLA.gatillo = false; return; }
-      if (!PISTOLA.gatillo && dPulgar < 0.035) { PISTOLA.gatillo = true; this.disparar('mano'); }
-      else if (PISTOLA.gatillo && dPulgar > 0.055) PISTOLA.gatillo = false;
+      const g = this.g || (this.g = { pose: false, hasta: 0, armado: false, max: 0.5, r: 1 });
+      let valida = false;
+      if (c && c.seguida && c.j['ring-finger-tip'] && c.j['index-finger-phalanx-intermediate']) {
+        const j = c.j, L = Math.max(0.05, j['wrist'].distanceTo(j['middle-finger-phalanx-proximal']));
+        const indice = j['index-finger-tip'].distanceTo(j['index-finger-phalanx-proximal']) / L;     // estirado ≈ 0,9 · doblado ≈ 0,4
+        const anular = j['ring-finger-tip'].distanceTo(j['ring-finger-phalanx-proximal']) / L;       // estirado ≈ 0,9 · doblado ≈ 0,4
+        const pulgar = distSegmento(j['thumb-tip'], j['index-finger-phalanx-proximal'], j['index-finger-phalanx-intermediate']) / L;
+        valida = indice > 0.62 && anular < 0.62;
+        g.r = pulgar;
+        if (valida) { g.hasta = ahora + 350; g.L = L; g.indice = indice; g.anular = anular; }
+      }
+      g.pose = valida || ahora < g.hasta;
+      if (!g.pose) { g.armado = false; g.max = 0.5; this.mira(false); return; }
+      if (valida) {
+        // lo alto que sube el pulgar esta persona (se olvida poco a poco)
+        g.max = Math.max(g.max * 0.999, g.r);
+        const disparo = Math.min(0.34, Math.max(0.24, g.max * 0.55)), recarga = disparo + 0.08;
+        if (g.armado && g.r < disparo) { g.armado = false; this.disparar('mano'); }
+        else if (!g.armado && g.r > recarga) g.armado = true;
+        g.umbral = disparo;
+      }
+      this.mira(true, g.armado);
+      if (DEPURAR_MANO) this.depurar(c, g);
+    },
+    // Láser de mira: aparece cuando el gesto se reconoce (amarillo = listo, gris = sube el pulgar)
+    mira: function (visible, lista) {
+      if (!this.laser) {
+        const geo = new THREE.BufferGeometry().setFromPoints([new V3(0, 0, 0), new V3(0, 0, -3)]);
+        this.laser = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.7, depthWrite: false }));
+        this.laser.frustumCulled = false; this.el.object3D.add(this.laser);
+      }
+      this.laser.visible = !!visible && PISTOLA.enMano;
+      if (!this.laser.visible) return;
+      this.laser.position.copy(this.boca);
+      const destello = performance.now() - PISTOLA.ultimoDisparo < 120;
+      this.laser.material.color.set(destello ? 0xffffff : (lista ? 0xffd23f : 0x888888));
+      this.laser.material.opacity = destello ? 1 : (lista ? 0.75 : 0.35);
+    },
+    depurar: function (c, g) {
+      const ahora = performance.now();
+      if (ahora - (this.tDep || 0) < 200) return; this.tDep = ahora;
+      if (!this.dep) { this.dep = document.createElement('a-entity'); this.dep.setAttribute('etiqueta-viva', 'text: ; width: 0.32; height: 0.12; bgColor: #000000; textColor: #00ff88'); this.el.sceneEl.appendChild(this.dep); }
+      const f = (v) => (v == null ? '–' : v.toFixed(2));
+      this.dep.setAttribute('etiqueta-viva', 'text', `índice ${f(g.indice)} ${g.indice > 0.62 ? '✓' : '✗'}  anular ${f(g.anular)} ${g.anular < 0.62 ? '✓' : '✗'}\npulgar ${f(g.r)} · dispara < ${f(g.umbral)} · ${g.armado ? 'LISTA' : 'sube el pulgar'}`);
+      if (c && c.seguida) { const w = c.j['wrist']; this.dep.object3D.position.set(w.x, w.y + 0.14, w.z); this.dep.object3D.lookAt(MR.cabeza()); }
     },
     disparar: function () {
       const ahora = performance.now();
@@ -813,6 +869,7 @@
       m.decompose(this.el.object3D.position, this.el.object3D.quaternion, new V3());
       this.arma.object3D.position.z *= 0.8;   // vuelve del retroceso
       this.gesto();
+      if (this.laser && this.poseMano(new V3(), new THREE.Quaternion()) !== 'mano') this.laser.visible = false;
     }
   });
 })();

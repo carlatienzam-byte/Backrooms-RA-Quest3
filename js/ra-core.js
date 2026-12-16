@@ -354,7 +354,9 @@
 
   /* ───────── MANO con seguimiento: rayo + pellizco ───────── */
   const ARTIC = ['wrist', 'thumb-tip', 'index-finger-tip', 'index-finger-phalanx-proximal',
-    'index-finger-metacarpal', 'pinky-finger-metacarpal', 'middle-finger-metacarpal', 'middle-finger-tip'];
+    'index-finger-metacarpal', 'pinky-finger-metacarpal', 'middle-finger-metacarpal', 'middle-finger-tip',
+    // para el gesto de la pistola (js/capitan.js)
+    'index-finger-phalanx-intermediate', 'middle-finger-phalanx-proximal', 'ring-finger-tip', 'ring-finger-phalanx-proximal'];
 
   AFRAME.registerComponent('mano-puntero', {
     schema: { hand: { default: 'right', oneOf: ['left', 'right'] }, alcance: { default: 12 } },
