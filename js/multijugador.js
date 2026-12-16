@@ -72,6 +72,8 @@
       // ck = 1 → el Capitán Clark no me persigue (margen tras entrar/pillarme o lo tengo desactivado)
       ck: (window.CLARK_YO && Date.now() < CLARK_YO.inmuneHasta) || (window.AJUSTES && AJUSTES.clark === false) ? 1 : 0,
       h: [r3(p.x), r3(p.y), r3(p.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w)],
+      // o = altura real de mis ojos sobre el suelo (alguien de 1,90 → ~1,78)
+      o: r3(document.querySelector('#camara').object3D.position.y),
       l: l ? [r3(l.x), r3(l.y), r3(l.z)] : 0,
       r: r ? [r3(r.x), r3(r.y), r3(r.z)] : 0
     };
@@ -243,14 +245,19 @@
       this.nombre.object3D.position.set(ch.position.x, ch.position.y + 0.3, ch.position.z);
       this.nombre.object3D.lookAt(MR.cabeza());
       this.anillo.object3D.visible = enAula;
-      this.anillo.object3D.position.set(ch.position.x, (enAula ? 0.01 : ch.position.y - 1.55), ch.position.z);
+      // altura de los ojos de esa persona (si no llega, la de una persona media)
+      const ojosReal = d.o > 1.0 && d.o < 2.3 ? d.o : 0;
+      this.anillo.object3D.position.set(ch.position.x, (enAula ? 0.01 : ch.position.y - (ojosReal || 1.55)), ch.position.z);
 
       // Cuerpo: sigue a la cabeza (posición y giro horizontal); pies en el suelo
       const cu = this.cuerpo.object3D;
       cu.visible = !enAula;
       if (!enAula) {
         const cfgA = (window.AVATARES || {})[this.tipo] || {};
-        const ojos = (cfgA.altura || 1.72) * 0.93;
+        const ojosAvatar = (cfgA.altura || 1.72) * 0.93;
+        // el avatar crece o encoge hasta la altura de la persona: pies siempre en el suelo
+        const ojos = ojosReal || ojosAvatar;
+        cu.scale.setScalar(ojos / ojosAvatar);
         const eul = new THREE.Euler().setFromQuaternion(ch.quaternion, 'YXZ');
         cu.position.set(ch.position.x, ch.position.y - ojos, ch.position.z);
         cu.rotation.set(0, eul.y, 0);
